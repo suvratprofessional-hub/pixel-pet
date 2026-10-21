@@ -1,0 +1,6 @@
+{
+  "name": "suvra-mods",
+  "description": "Mods for Claude Code by suvratprofessional-hub",
+  "owner": { "name": "suvratprofessional-hub" },
+  "plugins": [{ "name": "prompt-pet", "source": "./" }]
+}

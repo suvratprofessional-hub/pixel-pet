@@ -1,0 +1,6 @@
+{
+  "name": "prompt-pet",
+  "version": "0.1.0",
+  "description": "A playable Claude pet above the prompt: pet it, feed it, throw it a ball, make it dance or nap, and watch it work along with Claude.",
+  "types": "./types/index.d.ts"
+}
