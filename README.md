@@ -47,6 +47,12 @@ In the Claude desktop app, where `/plugin` does not run: click **+** next to the
 
 **Stats**: happiness, fullness and energy bars and a level. Hunger slowly grows and naps restore energy. The pet remembers its stats between sessions.
 
+## Make it bigger, smaller or hide it
+
+**Smaller** and **Bigger**, under the room, step through three sizes. **Hide** puts the room away and leaves a **Show** button in its place. `/pet hide` takes that button away too, until you run `/pet show`. New conversations open the way you left it.
+
+In a terminal the pet is text, so only **Hide** applies there.
+
 ## Festivals
 
 The room dresses up for the festivals where you are: decorations on the ceiling, a centrepiece, something in the air, an outfit and a festival treat for the pet. Your region comes from your computer's time zone, and nothing leaves your computer.
@@ -78,7 +84,7 @@ Dates are worked out on your computer. Those that follow the moon can differ by 
 
 ## Commands
 
-`/pet` pets it; `/pet name <name>`, `/pet stats`, `/pet hide` and `/pet show` do what they say.
+`/pet` pets it; `/pet name <name>`, `/pet stats`, `/pet size small`, `medium` or `large`, `/pet hide` and `/pet show` do what they say.
 
 `/pet festival` lists what is coming up; `/pet festival <name>` tries one, `/pet festival auto` follows the calendar again and `/pet festival off` turns decorations off. `/pet region <name>` picks a region, `/pet region auto` uses your time zone. `/pet celebrate` celebrates.
 

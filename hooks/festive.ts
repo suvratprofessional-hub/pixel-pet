@@ -477,8 +477,8 @@ const newYear: Look = {
   neck: bow('#3E6BE0'),
   treat: TREATS.cake,
   burst: bits(RAINBOW),
-  rug: '#8E6FE0',
-  bed: PURPLE_BED,
+  rug: '#2F6FC4',
+  bed: GOLD_BED,
 }
 const diwali: Look = {
   hang: toran,
@@ -663,7 +663,7 @@ const LOOKS: Record<string, Look | ((nth: number) => Look)> = {
     hat: HATS.shades,
     treat: TREATS.empanada,
     burst: ['#EC5FA6', '#FFC53D', '#46A7F0', '#4CC38A', '#8E6FE0'].map(c => o(0, 0, 4, c, 'opacity=".85"')),
-    rug: '#8E6FE0',
+    rug: '#D9478F',
     bed: PINK_BED,
   },
   baisakhi: { hang: toran, sky: sunAt(false), air: confetti(['#F2C94C', '#F07B1D', '#4CC38A']), corner: wheatDrum + pops(star(6, '#F2C94C', 8, 0.5), -4, -48), side: bowlOf('#D9B23A', () => `<g transform="scale(.5)">${TREATS.laddoo}</g>`), neck: mala(['#F5A623', '#FFC53D']), treat: TREATS.laddoo, burst: [marigold(3), oval(0, 0, 2, 4, '#F2C94C'), ...bits(['#F07B1D', '#4CC38A'])], rug: '#F2A33A', bed: GOLD_BED },

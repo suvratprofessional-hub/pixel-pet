@@ -236,7 +236,7 @@ const HATS: Record<Hat, string> = {
     '<path d="M24,-9 C30,-12 38,-12 44,-9" stroke="#8FA6E8" stroke-width="1.6" fill="none"/>' +
     '<rect x="12" y="-0.6" width="36" height="4.6" rx="2.3" fill="#F2F2F2"/><circle cx="57" cy="1.6" r="3.2" fill="#F2F2F2"/>',
   headphones:
-    '<path d="M9,11 Q9,-9 30,-9 Q51,-9 51,11" fill="none" stroke="#3A3F4B" stroke-width="2.8"/>' +
+    '<path d="M9,11 Q9,-9 30,-9 Q51,-9 51,11" fill="none" stroke="#5B647C" stroke-width="2.8"/>' +
     '<rect x="4.4" y="5" width="7.2" height="12.5" rx="3.2" fill="#E5484D"/><rect x="48.4" y="5" width="7.2" height="12.5" rx="3.2" fill="#E5484D"/>',
 }
 
@@ -1214,7 +1214,7 @@ function desk(x: number) {
     `<rect x="${x - 23}" y="${f - 11.5}" width="46" height="1.4" fill="#9C6A3F"/><rect x="${x - 23}" y="${f - 5.8}" width="46" height="1.4" fill="#9C6A3F"/>` +
     `<rect x="${x - 21}" y="${f - 17}" width="2.4" height="17" fill="#A8734A"/><rect x="${x + 18.6}" y="${f - 17}" width="2.4" height="17" fill="#A8734A"/>` +
     `<clipPath id="scr"><rect x="${x - 14}" y="${f - 42}" width="28" height="19" rx="1"/></clipPath>` +
-    `<rect x="${x - 16}" y="${f - 44}" width="32" height="23.5" rx="2.4" fill="#2F3440"/>` +
+    `<rect x="${x - 16}" y="${f - 44}" width="32" height="23.5" rx="2.4" fill="#5B647C"/>` +
     `<rect class="screen" x="${x - 14}" y="${f - 42}" width="28" height="19" rx="1" fill="#1B2433"/>` +
     `<g clip-path="url(#scr)"><g class="code">${code}</g></g>` +
     `<g transform="translate(${x},${f - 32.5})"><g class="spark"><path d="${STAR_PATH}" transform="scale(1.6)" fill="#D87656"/><circle r="1.4" fill="#FFE2D6"/></g></g>` +
@@ -1238,6 +1238,30 @@ function mug(x: number) {
 }
 
 const BED = ['#6F8FD6', '#93ACE6', '#5A79C2'] as const
+
+// The floor, a woven rug between the ball and the desk, and what the furniture
+// casts on them. See-through where it can be, so it sits on any theme.
+function ground(room: Room, look?: Look) {
+  const f = FLOOR
+  const left = Math.max(room.ball + 18, room.center - 176)
+  const right = Math.min(room.desk - 32, room.center + 176)
+  const [, light] = look?.bed ?? BED
+  const rug = look?.rug ?? '#4E9A94'
+  const across = (s: number, y: number) => n(left + (right - left) * s + (s - 0.5) * (y - f + 2) * 2.4)
+  const band = (from: number, to: number, fill: string) =>
+    `<path d="M${across(from, f - 2)},${f - 2} L${across(to, f - 2)},${f - 2} L${across(to, f + 4)},${f + 4} L${across(from, f + 4)},${f + 4}Z" fill="${fill}"/>`
+  const fringe = [0, 1].map(end => [f - 1, f + 1, f + 3].map(y => `M${across(end, y)},${y} h${end ? 5 : -5}`).join(' ')).join(' ')
+  const cast = [[room.plant + 3, 17], [room.bed, 43], [room.desk, 28], [room.mug + 1, 12]] as const
+
+  return (
+    `<rect y="${f - 6}" width="${n(room.width)}" height="${HEIGHT - f + 6}" fill="#94836F" opacity=".2"/>` +
+    `<rect y="${f - 6}" width="${n(room.width)}" height="1" fill="#94836F" opacity=".45"/>` +
+    `<path d="${fringe}" stroke="${light}" stroke-width="1.2"/>` +
+    band(0, 1, rug) +
+    [0.035, 0.08, 0.905, 0.95].map(s => band(s, s + 0.015, light)).join('') +
+    cast.map(([x, r]) => `<ellipse cx="${n(x)}" cy="${f + 0.6}" rx="${r}" ry="2.4" fill="#000" opacity=".2"/>`).join('')
+  )
+}
 
 // At a festival its centrepiece stands in for the plant, its small piece for
 // the mug: same places, same names, so the pet looks at them the same way.
@@ -1347,6 +1371,8 @@ export type StageInput = {
   mood: Mood
   from: Place
   look?: Look
+  /** How large it is shown, against its own 124 pixels of height. */
+  scale?: number
 }
 
 export const STAGE_HEIGHT = HEIGHT
@@ -1359,7 +1385,7 @@ export function lengthOf({ kind, width, from }: Pick<StageInput, 'kind' | 'width
   return act.isLoop ? undefined : (act.intro?.dur ?? 0) + act.main.dur
 }
 
-export function stage({ kind, say, nonce, width, mood, from, look }: StageInput): string {
+export function stage({ kind, say, nonce, width, mood, from, look, scale = 1 }: StageInput): string {
   const room = roomFor(width)
   const act = actFor(kind, room, placeX(room, from), mood, look)
   const move = poseTransform(act, 'translate', pose => `${n(pose.x)},${n(pose.y)}`)
@@ -1373,11 +1399,11 @@ export function stage({ kind, say, nonce, width, mood, from, look }: StageInput)
   const classes = [kind === 'sleep' ? 'asleep' : 'awake', kind === 'work' ? 'working' : kind === 'celebrate' ? 'partying' : ''].join(' ').trim()
 
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(width)} ${HEIGHT}" width="${n(width)}" height="${HEIGHT}" ` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(width)} ${HEIGHT}" width="${n(width * scale)}" height="${n(HEIGHT * scale)}" ` +
     `class="${classes}" data-scene="${kind}-${nonce}" font-family="ui-rounded,'Segoe UI',system-ui,sans-serif">` +
     `<style>${BASE_CSS}${interactionCss()}${look ? FESTIVE_CSS : ''}</style>` +
     '<g class="room">' +
-    `<rect x="${n(room.center - 170)}" y="${FLOOR - 1}" width="340" height="3" rx="1.5" fill="${look?.rug ?? '#D87656'}" opacity="${look ? '.5' : '.16'}"/>` +
+    ground(room, look) +
     `<g transform="${origin}"><g ${move.attr}>${move.anim}${zones()}</g>` +
     `<g ${shadowMove.attr}>${shadowMove.anim}<g ${shadowSize.attr}>${shadowSize.anim}<ellipse rx="22" ry="3" fill="#000" opacity=".16"/></g></g></g>` +
     scenery(look?.sky) +

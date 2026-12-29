@@ -41,13 +41,17 @@ export type Region =
 /** What the person chose: where they are, and whether the room dresses up. */
 export type Festive = { region: Region | 'auto'; isOn: boolean }
 
+/** How the pet is shown: its room's size, and the room, only a button to bring it back, or nothing. */
+export type Size = 'small' | 'medium' | 'large'
+export type View = { size: Size; shown: 'room' | 'button' | 'nothing' }
+
 declare module 'claude-code' {
   interface PluginState {
     'prompt-pet': {
       pet: Pet
       scene: Scene
       tool: string
-      isHidden: boolean
+      view: View
       festive: Festive
       /** A festival picked by hand for this session, or '' to follow the calendar. */
       preview: string

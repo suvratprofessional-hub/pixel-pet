@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Festive, Pet, Region, Scene, SceneKind } from '../types'
+import type { Festive, Pet, Region, Scene, SceneKind, Size, View } from '../types'
 import { REGIONS, dateText, festivalById, festivalFrom, festivalOn, nextOf, regionFrom, regionHere, today, upcoming } from './festivals'
 import type { Occasion } from './festivals'
 import { lookOf } from './festive'
@@ -24,14 +24,19 @@ const START: Pet = {
 const pet = atom({ plugin: 'prompt-pet', key: 'pet' } as const, START)
 const scene = atom({ plugin: 'prompt-pet', key: 'scene' } as const, { kind: 'idle', say: '', nonce: 0 } as Scene)
 const tool = atom({ plugin: 'prompt-pet', key: 'tool' } as const, '')
-const isHidden = atom({ plugin: 'prompt-pet', key: 'isHidden' } as const, false)
+const view = atom({ plugin: 'prompt-pet', key: 'view' } as const, { size: 'medium', shown: 'room' } as View)
 const festive = atom({ plugin: 'prompt-pet', key: 'festive' } as const, { region: 'auto', isOn: true } as Festive)
 const preview = atom({ plugin: 'prompt-pet', key: 'preview' } as const, '')
 const isPicking = atom({ plugin: 'prompt-pet', key: 'isPicking' } as const, false)
 
 const STORE_KEY = 'pet'
 const FESTIVE_KEY = 'festive'
+const VIEW_KEY = 'view'
 const MINUTE = 60_000
+
+const SIZES: Size[] = ['small', 'medium', 'large']
+const SCALE: Record<Size, number> = { small: 0.6, medium: 1, large: 1.5 }
+const SHOWN: View['shown'][] = ['room', 'button', 'nothing']
 
 const MOOD_SAY: Record<Mood, string> = { hungry: 'hungry…', sleepy: 'sleepy…', bored: 'play with me?', fine: '' }
 
@@ -98,7 +103,7 @@ async function change($: Engine, fn: (p: Pet) => Pet) {
   const before = await read($, pet)
   const after = await update($, pet, p => ({ ...fn(p), lastSeen: now }))
   await $.store.set(STORE_KEY, after)
-  if (level(after.xp) > level(before.xp)) {
+  if (level(after.xp) > level(before.xp) && (await read($, view)).shown === 'room') {
     $.ui.toast(`${after.name} reached level ${level(after.xp)}!`)
   }
 }
@@ -213,6 +218,44 @@ function startFor(kind: Stage, nonce: number, width: number): Place {
   return drawn.from
 }
 
+// ---- size and hiding ------------------------------------------------------
+
+// Kept for later sessions too: a pet put away stays away.
+async function keepView($: Engine, changed: Partial<View>) {
+  await $.store.set(VIEW_KEY, await update($, view, v => ({ ...v, ...changed })))
+}
+
+function restoreView(saved: unknown): View {
+  const from = typeof saved === 'object' && saved !== null ? (saved as Record<string, unknown>) : {}
+
+  return { size: SIZES.find(size => size === from.size) ?? 'medium', shown: SHOWN.find(shown => shown === from.shown) ?? 'room' }
+}
+
+// The size a step away, or none at either end.
+const sizeBy = (size: Size, step: number): Size | undefined => SIZES[SIZES.indexOf(size) + step]
+
+// A room is drawn 420 to 760 wide and then scaled, so a large one is nearer
+// rather than emptier, and never wider than the column.
+function fit(size: Size, bodyColumns: number) {
+  const shown = Math.min(Math.max(420, bodyColumns * 7), 760 * SCALE[size])
+  const width = Math.round(Math.max(420, shown / SCALE[size]))
+
+  return { width, scale: shown / width }
+}
+
+async function sizeCommand($: Engine, words: string) {
+  const asked = words.trim().toLowerCase()
+  const now = (await read($, view)).size
+  const step = asked === 'bigger' ? 1 : asked === 'smaller' ? -1 : 0
+  const size = step === 0 ? SIZES.find(name => name === asked) : (sizeBy(now, step) ?? now)
+  if (size === undefined) {
+    return `The room is ${now}. Change it with /pet size small, medium or large.`
+  }
+  await keepView($, { size, shown: 'room' })
+
+  return `The room is now ${size}.`
+}
+
 // ---- festivals ------------------------------------------------------------
 
 type Celebrated = Occasion & { isPicked: boolean }
@@ -236,12 +279,16 @@ async function occasionNow($: Engine): Promise<Celebrated | undefined> {
 
 const inDaysText = (days: number) => (days === 1 ? 'tomorrow' : `in ${days} days`)
 
-function festiveText({ festival, inDays, phase, isPicked }: Celebrated) {
-  if (isPicked) {
-    return `${festival.mark} ${festival.name} (picked by you)`
-  }
+function festiveText({ festival, inDays, phase, isPicked }: Celebrated, isMarked = true) {
+  const text = isPicked
+    ? `${festival.name} (picked by you)`
+    : phase === 'before'
+      ? `${festival.name} ${inDaysText(inDays)}`
+      : phase === 'on'
+        ? festival.hello
+        : festival.name
 
-  return phase === 'before' ? `${festival.mark} ${festival.name} ${inDaysText(inDays)}` : `${festival.mark} ${phase === 'on' ? festival.hello : festival.name}`
+  return isMarked ? `${festival.mark} ${text}` : text
 }
 
 async function keepFestive($: Engine, fn: (f: Festive) => Festive) {
@@ -297,7 +344,7 @@ async function festivalCommand($: Engine, words: string) {
     if (festival === undefined) {
       return `No festival here is called "${words.trim()}". Run /pet festival to see what is coming up.`
     }
-    await update($, isHidden, () => false)
+    await keepView($, { shown: 'room' })
     await dressFor($, festival.id)
 
     return `${festival.mark} ${festival.hello} The room is dressed for ${festival.name} until you run /pet festival auto.`
@@ -353,8 +400,8 @@ function festivalOptions(day: number, region: Region, picked: string) {
   return [
     { value: 'auto', label: 'Follow the calendar' },
     { value: 'off', label: 'No decorations' },
-    ...near.map(({ festival, inDays, phase }) => ({ value: festival.id, label: `${festival.mark} ${festival.name} · ${phase === 'on' ? 'now' : dateText(day + inDays)}` })),
-    ...(visitor ? [{ value: visitor.id, label: `${visitor.mark} ${visitor.name}` }] : []),
+    ...near.map(({ festival, inDays, phase }) => ({ value: festival.id, label: `${festival.name}, ${phase === 'on' ? 'now' : dateText(day + inDays)}` })),
+    ...(visitor ? [{ value: visitor.id, label: visitor.name }] : []),
   ]
 }
 
@@ -362,12 +409,13 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'pet',
-      description: 'Pet your Claude pet; or show, hide or rename it, see its stats, and pick its festivals',
-      argumentHint: '[show|hide|name <name>|stats|festival [name|auto|off]|region [name|auto]|celebrate]',
+      description: 'Pet your Claude pet; or show, hide, resize or rename it, see its stats, and pick its festivals',
+      argumentHint: '[show|hide|size [small|medium|large]|name <name>|stats|festival [name|auto|off]|region [name|auto]|celebrate]',
     })
     const now = await $.clock.now()
     const base = restore(await $.store.get(STORE_KEY))
     const saved = restoreFestive(await $.store.get(FESTIVE_KEY))
+    const seen = restoreView(await $.store.get(VIEW_KEY))
     const away = base.lastSeen > 0 ? Math.min(600, Math.max(0, (now - base.lastSeen) / MINUTE)) : 0
     const loaded: Pet = base.isAsleep
       ? { ...base, energy: clamp(base.energy + away * 2), fullness: drain(base.fullness, away * 0.3, 15), lastSeen: now }
@@ -381,6 +429,7 @@ export const register: Register = on => {
     await update($, pet, () => loaded)
     await $.store.set(STORE_KEY, loaded)
     await update($, festive, () => saved)
+    await update($, view, () => seen)
     $.clock.every(MINUTE, () => void tick($))
 
     // A reload keeps the session's state: greet only on a fresh start.
@@ -398,23 +447,25 @@ export const register: Register = on => {
     switch (sub.toLowerCase()) {
       case '':
       case 'show':
-        await update($, isHidden, () => false)
+        await keepView($, { shown: 'room' })
         if (sub === '') {
           await act($, 'pet')
         }
 
         return { text: sub === '' ? `You petted ${p.name}.` : `${p.name} is back above the prompt.` }
       case 'hide':
-        await update($, isHidden, () => true)
+        await keepView($, { shown: 'nothing' })
 
         return { text: `${p.name} is hidden. Run /pet show to bring it back.` }
+      case 'size':
+        return { text: await sizeCommand($, rest.join(' ')) }
       case 'name': {
         const name = rest.join(' ').trim().slice(0, 24)
         if (name === '') {
           return { text: 'Usage: /pet name <name>' }
         }
         await change($, x => ({ ...x, name }))
-        await update($, isHidden, () => false)
+        await keepView($, { shown: 'room' })
         await show($, 'cheer', `I'm ${name}!`)
 
         return { text: `Your pet is now called ${name}.` }
@@ -427,7 +478,7 @@ export const register: Register = on => {
         }
       case 'celebrate':
       case 'party':
-        await update($, isHidden, () => false)
+        await keepView($, { shown: 'room' })
         await act($, 'celebrate')
 
         return { text: `${p.name} is celebrating!` }
@@ -437,7 +488,7 @@ export const register: Register = on => {
       case 'region':
         return { text: await regionCommand($, rest.join(' ')) }
       default:
-        return { text: 'Usage: /pet [show|hide|name <name>|stats|festival [name|auto|off]|region [name|auto]|celebrate]' }
+        return { text: 'Usage: /pet [show|hide|size [small|medium|large]|name <name>|stats|festival [name|auto|off]|region [name|auto]|celebrate]' }
     }
   })
 
@@ -465,10 +516,20 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey || (await read($, isHidden))) {
+    const { size, shown: visible } = await read($, view)
+    if (e.props.hasSurvey || visible === 'nothing') {
       return next(e)
     }
     const p = await read($, pet)
+    if (visible === 'button') {
+      const { Box, Button } = $.ui.resolve(e)
+
+      return (
+        <Box flexDirection="row" justifyContent={e.surface === 'terminal' ? 'flex-start' : 'flex-end'}>
+          <Button key="show" label={`Show ${p.name}`} hotkey="h" dimColor onPress={() => void keepView($, { shown: 'room' })} />
+        </Box>
+      )
+    }
     const s = await read($, scene)
     const label = await read($, tool)
     const occasion = await occasionNow($)
@@ -492,49 +553,70 @@ export const register: Register = on => {
     )
     if (e.surface !== 'terminal') {
       const { Svg } = $.ui.resolve({ ...e, surface: 'desktop' as const })
-      const width = Math.round(Math.min(760, Math.max(420, e.props.bodyColumns * 7)))
+      const { width, scale } = fit(size, e.props.bodyColumns)
       const from = startFor(shown.kind, s.nonce, width)
       picture = (
         <Svg
-          source={paint({ kind: shown.kind, say: shown.say, nonce: s.nonce, width, mood: moodOf(p), from }, occasion)}
+          source={paint({ kind: shown.kind, say: shown.say, nonce: s.nonce, width, mood: moodOf(p), from, scale }, occasion)}
           alt={`${p.name}, your Claude pet, in its room${occasion ? ` dressed for ${occasion.festival.name}` : ''}${shown.say ? `, says "${shown.say}"` : ''}`}
-          width={width}
-          height={STAGE_HEIGHT}
+          width={Math.round(width * scale)}
+          height={Math.ceil(STAGE_HEIGHT * scale)}
           isInteractive
         />
       )
     }
 
+    const isPlain = e.surface === 'terminal'
+    const canSize = !isPlain && e.surface !== 'mobile'
+    const [smaller, bigger] = [sizeBy(size, -1), sizeBy(size, 1)]
+    const meters = [
+      { name: 'Happy', value: p.happiness, color: '#D9555A' },
+      { name: 'Full', value: p.fullness, color: '#C98B4E' },
+      { name: 'Energy', value: p.energy, color: '#4C93CC' },
+    ]
+
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" rowGap={isPlain ? 0 : 0.5}>
         {picture}
-        <Box flexDirection="row" columnGap={2} flexWrap="wrap">
+        <Box flexDirection="row" columnGap={3} flexWrap="wrap" alignItems="center">
           <Text>
-            {p.name} <Text dimColor>Lv {level(p.xp)}</Text>
+            <Text weight="semibold">{p.name}</Text> <Text dimColor>level {level(p.xp)}</Text>
           </Text>
-          {occasion && e.surface !== 'terminal' && <Text color="claude">{festiveText(occasion)}</Text>}
-          {shown.kind === 'work' && e.surface !== 'terminal' && <Text dimColor>{label || 'thinking…'}</Text>}
-          <Text>
-            <Text dimColor>happy </Text>
-            <Text color="#E5484D">{bar(p.happiness)}</Text>
-          </Text>
-          <Text>
-            <Text dimColor>full </Text>
-            <Text color="#C98B4E">{bar(p.fullness)}</Text>
-          </Text>
-          <Text>
-            <Text dimColor>energy </Text>
-            <Text color="#4FA3E0">{bar(p.energy)}</Text>
-          </Text>
+          {!isPlain && shown.kind === 'work' && <Text dimColor>{label || 'thinking…'}</Text>}
+          {!isPlain && shown.kind !== 'work' && occasion && <Text>{festiveText(occasion, false)}</Text>}
+          {meters.map(({ name, value, color }) =>
+            isPlain ? (
+              <Text>
+                <Text dimColor>{name.toLowerCase()} </Text>
+                <Text color={color}>{bar(value)}</Text>
+              </Text>
+            ) : (
+              <Box flexDirection="row" columnGap={1} alignItems="center">
+                <Text dimColor size="footnote">
+                  {name}
+                </Text>
+                <Box width={8} height={0.3} backgroundColor="promptBorder">
+                  <Box width={`${value}%`} height={0.3} backgroundColor={color} />
+                </Box>
+              </Box>
+            ),
+          )}
         </Box>
-        <Box flexDirection="row" columnGap={1} flexWrap="wrap">
-          <Button key="pet" label="Pet" hotkey="p" onPress={() => void act($, 'pet')} />
-          <Button key="feed" label="Feed" hotkey="f" onPress={() => void act($, 'feed')} />
-          <Button key="play" label="Throw ball" hotkey="b" onPress={() => void act($, 'play')} />
-          <Button key="dance" label="Dance" hotkey="d" onPress={() => void act($, 'dance')} />
-          <Button key="nap" label={p.isAsleep ? 'Wake up' : 'Nap'} hotkey="n" onPress={() => void act($, 'nap')} />
-          {occasion && <Button key="celebrate" label="Celebrate" hotkey="c" onPress={() => void act($, 'celebrate')} />}
-          {canPick && <Button key="festivals" label={isOpen ? 'Done' : 'Festivals'} hotkey="v" onPress={() => void update($, isPicking, x => !x)} />}
+        <Box flexDirection="row" columnGap={1} flexWrap="wrap" justifyContent={isPlain ? 'flex-start' : 'space-between'}>
+          <Box flexDirection="row" columnGap={1} flexWrap="wrap">
+            {occasion && <Button key="celebrate" label="Celebrate" hotkey="c" variant="primary" onPress={() => void act($, 'celebrate')} />}
+            <Button key="pet" label="Pet" hotkey="p" onPress={() => void act($, 'pet')} />
+            <Button key="feed" label="Feed" hotkey="f" onPress={() => void act($, 'feed')} />
+            <Button key="play" label="Throw ball" hotkey="b" onPress={() => void act($, 'play')} />
+            <Button key="dance" label="Dance" hotkey="d" onPress={() => void act($, 'dance')} />
+            <Button key="nap" label={p.isAsleep ? 'Wake up' : 'Nap'} hotkey="n" onPress={() => void act($, 'nap')} />
+          </Box>
+          <Box flexDirection="row" columnGap={1} flexWrap="wrap">
+            {canPick && <Button key="festivals" label={isOpen ? 'Done' : 'Festivals'} hotkey="v" onPress={() => void update($, isPicking, x => !x)} />}
+            {canSize && smaller && <Button key="smaller" label="Smaller" hotkey="-" onPress={() => void keepView($, { size: smaller })} />}
+            {canSize && bigger && <Button key="bigger" label="Bigger" hotkey="+" onPress={() => void keepView($, { size: bigger })} />}
+            <Button key="hide" label="Hide" hotkey="h" onPress={() => void keepView($, { shown: 'button' })} />
+          </Box>
         </Box>
         {canPick && isOpen && (
           <Box flexDirection="row" columnGap={2} flexWrap="wrap">
