@@ -1,5 +1,7 @@
 # pixel-pet
 
+<img src="docs/preview.svg" width="100%" alt="The pet in its room, celebrating New Year, Diwali, Holi, Halloween and Christmas in turn">
+
 A playable Claude pet for Claude Code. It lives in a little room just above your prompt and you can play with it.
 
 The pet is the orange pixel creature, drawn at twice the detail and given a face that changes with its mood. Its room holds a bed, a plant, a ball, a laptop on a crate and a mug of coffee.
@@ -63,6 +65,12 @@ The room dresses up for the festivals where you are: decorations on the ceiling,
 | Latin America | Three Kings, Carnival, Independence fiestas, Día de Muertos, Las Posadas |
 | South America | Carnival, Festas Juninas, Inti Raymi, Feria de las Flores, Fiestas Patrias, Navidad |
 | Oceania | Matariki, Heiva i Tahiti, Wattle Day, summer Christmas |
+
+| | |
+| :---: | :---: |
+| <img src="docs/lunar-new-year.svg" alt="The pet's room at Lunar New Year"><br>Lunar New Year | <img src="docs/eid.svg" alt="The pet's room at Eid"><br>Eid |
+| <img src="docs/enkutatash.svg" alt="The pet's room at Enkutatash"><br>Enkutatash | <img src="docs/midsummer.svg" alt="The pet's room at Midsummer"><br>Midsummer |
+| <img src="docs/muertos.svg" alt="The pet's room at Día de Muertos"><br>Día de Muertos | <img src="docs/songkran.svg" alt="The pet's room at Songkran"><br>Songkran |
 
 Press **Festivals** to pick another region, try any of its festivals, or turn the decorations off. **Celebrate** throws a little party.
 
