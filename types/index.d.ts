@@ -19,8 +19,27 @@ export type SceneKind =
   | 'sleep'
   | 'wake'
   | 'cheer'
+  | 'celebrate'
 
 export type Scene = { kind: SceneKind; say: string; nonce: number }
+
+export type Region =
+  | 'world'
+  | 'south-asia'
+  | 'southeast-asia'
+  | 'east-asia'
+  | 'middle-east'
+  | 'africa'
+  | 'europe'
+  | 'nordic'
+  | 'russia'
+  | 'north-america'
+  | 'latin-america'
+  | 'south-america'
+  | 'oceania'
+
+/** What the person chose: where they are, and whether the room dresses up. */
+export type Festive = { region: Region | 'auto'; isOn: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -29,6 +48,10 @@ declare module 'claude-code' {
       scene: Scene
       tool: string
       isHidden: boolean
+      festive: Festive
+      /** A festival picked by hand for this session, or '' to follow the calendar. */
+      preview: string
+      isPicking: boolean
     }
   }
 }

@@ -45,7 +45,34 @@ In the Claude desktop app, where `/plugin` does not run: click **+** next to the
 
 **Stats**: happiness, fullness and energy bars and a level. Hunger slowly grows and naps restore energy. The pet remembers its stats between sessions.
 
-**Command**: `/pet` pets it; `/pet name <name>`, `/pet stats`, `/pet hide` and `/pet show` do what they say.
+## Festivals
+
+The room dresses up for the festivals where you are: decorations on the ceiling, a centrepiece, something in the air, an outfit and a festival treat for the pet. Your region comes from your computer's time zone, and nothing leaves your computer.
+
+| Region | Some of its festivals |
+| --- | --- |
+| South Asia | Diwali, Holi, Navratri & Durga Puja, Ganesh Chaturthi, Raksha Bandhan, Sankranti & Pongal, Baisakhi, Eid |
+| Southeast Asia | Lunar New Year, Songkran, Vesak, Hari Raya, Mid-Autumn, Deepavali, Loy Krathong |
+| East Asia | Shōgatsu, Lunar New Year, Lantern Festival, cherry blossoms, Dragon Boat, Tanabata, Mid-Autumn |
+| Middle East & North Africa | Ramadan, Eid al-Fitr, Eid al-Adha, Nowruz, Purim, Hanukkah |
+| Africa | Timkat, Africa Day, New Yam Festival, Enkutatash, Easter, Eid |
+| Europe | Carnival, St Patrick's Day, Easter, May Day, St John's Eve, Oktoberfest, Halloween, Christmas |
+| Nordic countries | Påsk, Walpurgis & Vappu, Midsummer, crayfish parties, St Lucia, Jul |
+| Russia & neighbours | New Year, Orthodox Christmas, Old New Year, Maslenitsa, Nowruz, Orthodox Easter, Kupala Night |
+| North America | Valentine's, Canada Day, Fourth of July, Halloween, Thanksgiving, Hanukkah, Christmas, Kwanzaa |
+| Latin America | Three Kings, Carnival, Independence fiestas, Día de Muertos, Las Posadas |
+| South America | Carnival, Festas Juninas, Inti Raymi, Feria de las Flores, Fiestas Patrias, Navidad |
+| Oceania | Matariki, Heiva i Tahiti, Wattle Day, summer Christmas |
+
+Press **Festivals** to pick another region, try any of its festivals, or turn the decorations off. **Celebrate** throws a little party.
+
+Dates are worked out on your computer. Those that follow the moon can differ by a day where you live; Hindu dates and Matariki are built in up to 2035.
+
+## Commands
+
+`/pet` pets it; `/pet name <name>`, `/pet stats`, `/pet hide` and `/pet show` do what they say.
+
+`/pet festival` lists what is coming up; `/pet festival <name>` tries one, `/pet festival auto` follows the calendar again and `/pet festival off` turns decorations off. `/pet region <name>` picks a region, `/pet region auto` uses your time zone. `/pet celebrate` celebrates.
 
 In a terminal, the pet is drawn as text, with the same buttons and stats.
 
@@ -54,3 +81,7 @@ In a terminal, the pet is drawn as text, with the same buttons and stats.
 ```bash
 claude plugin uninstall prompt-pet
 ```
+
+---
+
+Unofficial and fan-made; not made or endorsed by Anthropic.

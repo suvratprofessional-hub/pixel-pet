@@ -1,4 +1,6 @@
 import type { SceneKind } from '../types'
+import { FESTIVE_CSS } from './festive'
+import type { Look } from './festive'
 
 // The pet's little room as one SVG. Every motion of a scene is a plain
 // function of time, sampled into SMIL tracks, so the desktop plays it with no
@@ -40,7 +42,7 @@ type Phase = {
   talk?: (t: number) => boolean
 }
 
-type Act = { intro?: Phase; main: Phase; isLoop: boolean; isThinking?: boolean }
+type Act = { intro?: Phase; main: Phase; isLoop: boolean; isThinking?: boolean; isPropsBehind?: boolean }
 
 type Room = { width: number; center: number; plant: number; bed: number; ball: number; desk: number; mug: number }
 
@@ -60,7 +62,7 @@ const ease = (s: number) => {
 
   return c * c * (3 - 2 * c)
 }
-const span = (t: number, t0: number, t1: number) => clamp01((t - t0) / (t1 - t0))
+const span = (t: number, t0: number, t1: number) => (t1 > t0 ? clamp01((t - t0) / (t1 - t0)) : Number(t >= t1))
 const within = (t: number, t0: number, t1: number) => t >= t0 && t < t1
 const hop = (t: number, t0: number, d: number, h: number) => {
   const s = (t - t0) / d
@@ -389,10 +391,10 @@ function cookieFall(t: number) {
   return 32 + hop(t, 0.5, 0.25, 6)
 }
 
-function feeding(from: number): Act {
+function feeding(from: number, treat: string): Act {
   const bites = [1.5, 2, 2.5]
   const cookie: Prop = {
-    shape: COOKIE,
+    shape: treat,
     at: t => {
       const left = bites.filter(b => t >= b).length
 
@@ -453,8 +455,8 @@ function feeding(from: number): Act {
   }
 }
 
-function refusing(from: number): Act {
-  const cookie: Prop = { shape: COOKIE, at: t => ({ x: 90, y: cookieFall(t), o: fade(t, 0, 2.3, 0.1) }) }
+function refusing(from: number, treat: string): Act {
+  const cookie: Prop = { shape: treat, at: t => ({ x: 90, y: cookieFall(t), o: fade(t, 0, 2.3, 0.1) }) }
   const sweat: Prop = { shape: SWEAT, at: t => ({ x: 56, y: 3 + 7 * span(t, 0.7, 2), o: fade(t, 0.7, 2.1) }) }
 
   return {
@@ -772,14 +774,61 @@ function cheering(from: number): Act {
   }
 }
 
-function actFor(kind: Stage, room: Room, from: number, mood: Mood): Act {
+// Three big hops, throwing whatever the festival throws.
+function celebrating(from: number, shapes: readonly string[]): Act {
+  const thrown = Array.from({ length: 14 }, (_, i): Prop => {
+    const t0 = 0.3 + (i % 3) * 0.72
+    const across = ((i * 5) % 14) / 13 - 0.5
+    const up = 78 + ((i * 11) % 7) * 7
+
+    return {
+      shape: shapes[i % shapes.length]!,
+      at: t => {
+        const u = t - t0
+        if (u < 0 || u > 1.5) {
+          return { x: 30, y: 4, o: 0 }
+        }
+
+        return { x: 30 + across * 190 * u, y: 4 - up * u + 78 * u * u, o: Math.min(1, u * 8, (1.5 - u) * 3), s: 0.7 + 0.4 * Math.min(1, u * 3) }
+      },
+    }
+  })
+
+  return {
+    intro: stroll(from, 0),
+    isLoop: false,
+    isPropsBehind: true,
+    main: {
+      dur: 3.8,
+      talk: t => t > 0.2,
+      props: thrown,
+      pose: t => {
+        const y = hop(t, 0.15, 0.6, 20) + hop(t, 0.87, 0.6, 20) + hop(t, 1.59, 0.6, 20)
+
+        return {
+          x: 0,
+          y,
+          rot: within(t, 0.15, 2.2) ? 7 * Math.sin(t * Math.PI * 1.4) : 0,
+          legs: feet(y, false, t),
+          arms: y < -2 ? 'up' : within(t, 2.2, 3.4) ? flap(t, 0.2) : 'down',
+          eyes: t < 2.2 ? 'star' : 'happy',
+          mouth: 'grin',
+          cheeks: true,
+          hat: 'party',
+        }
+      },
+    },
+  }
+}
+
+function actFor(kind: Stage, room: Room, from: number, mood: Mood, look?: Look): Act {
   switch (kind) {
     case 'pet':
       return petting(from)
     case 'feed':
-      return feeding(from)
+      return feeding(from, look?.treat ?? COOKIE)
     case 'refuse':
-      return refusing(from)
+      return refusing(from, look?.treat ?? COOKIE)
     case 'play':
       return playing(room.width, from)
     case 'tired':
@@ -792,6 +841,8 @@ function actFor(kind: Stage, room: Room, from: number, mood: Mood): Act {
       return waking(room)
     case 'cheer':
       return cheering(from)
+    case 'celebrate':
+      return celebrating(from, look?.burst ?? [SPARK, HEART])
     case 'work':
       return working(room, from)
     case 'idle':
@@ -1014,6 +1065,7 @@ function interactionCss() {
   for (const [toy, dx] of [['plant', -2.6], ['bed', -2.6], ['ball', -2.6], ['desk', 2.6], ['mug', 2.6]] as const) {
     css += `.room:has(.${toy}:hover) .gx{transform:translateX(${dx}px)}`
   }
+  css += '.room:has(.hang:hover) .gy{transform:translateY(-2.2px)}'
   css += '.awake .room:has(.ball:hover) .hov{animation:hop .5s ease-in-out infinite}'
   css += all('.awake .room:has(.ball:hover)', ['.eo', '.mo']) + '{opacity:0}'
   css += all('.awake .room:has(.ball:hover)', ['.ex-wide', '.mx-o']) + '{opacity:1}'
@@ -1070,17 +1122,17 @@ const BASE_CSS =
   '.ex,.mx,.cx,.alx,.arx,.cb,.hh,.bs{opacity:0}' +
   '.plant:hover .leaves{animation:leaf 1s ease-in-out infinite}' +
   '.flower{transform:scale(0);transition:transform .4s ease-in 2.5s}' +
-  '.plant:active .flower{transform:scale(1);transition:transform .25s cubic-bezier(.3,1.6,.5,1)}' +
+  '.plant:active .flower{transform:scale(1);transition:none}' +
   '.cushion{transition:transform .2s}.bed:hover .cushion{transform:scaleY(.86)}.bed:active .cushion{transform:scaleY(.7)}' +
   '.roll{transition:transform 1.6s cubic-bezier(.4,0,.2,1) 1.5s}' +
   '.ball:hover .roll{transform:translateX(70px) rotate(600deg);transition:transform .9s cubic-bezier(.15,.8,.3,1)}' +
   '.desk:hover .code,.working .code{animation:scroll 2.2s linear infinite}' +
   '.screen{transition:fill .3s}.desk:hover .screen,.working .screen{fill:#203049}' +
   '.spark{transform:scale(0);transition:transform .3s 1.2s}' +
-  '.desk:active .spark{transform:scale(1);transition:transform .2s cubic-bezier(.3,1.6,.5,1)}' +
+  '.desk:active .spark{transform:scale(1);transition:none}' +
   '.steam{opacity:.45;transition:opacity .3s}.mug:hover .steam{opacity:1}' +
   '.steam path{animation:steam 2.6s ease-out infinite}.steam .s2{animation-delay:1.3s}' +
-  '.mugbody{transition:transform .2s}.mug:active .mugbody{transform:rotate(-14deg)}' +
+  '.mugbody{transition:transform .2s}.mug:active .mugbody{transform:rotate(-14deg)}.side:hover .mugbody{animation:leaf .9s ease-in-out infinite}' +
   '@keyframes hop{0%,100%{transform:translateY(0)}45%{transform:translateY(-9px)}}' +
   '@keyframes sway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}' +
   '@keyframes giggle{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}' +
@@ -1113,14 +1165,14 @@ function plant(x: number) {
   )
 }
 
-function bed(x: number) {
+function bed(x: number, [cloth, top, button]: readonly [string, string, string]) {
   const f = FLOOR
 
   return (
     `<g class="bed"><rect x="${x - 42}" y="${f - 22}" width="84" height="22" fill="transparent"/><g class="cushion">` +
-    `<rect x="${x - 40}" y="${f - 12}" width="80" height="12" rx="6" fill="#6F8FD6"/>` +
-    `<rect x="${x - 37}" y="${f - 12}" width="74" height="5" rx="2.5" fill="#93ACE6"/>` +
-    [-24, -8, 8, 24].map(dx => `<circle cx="${x + dx}" cy="${f - 4.5}" r="1.3" fill="#5A79C2"/>`).join('') +
+    `<rect x="${x - 40}" y="${f - 12}" width="80" height="12" rx="6" fill="${cloth}"/>` +
+    `<rect x="${x - 37}" y="${f - 12}" width="74" height="5" rx="2.5" fill="${top}"/>` +
+    [-24, -8, 8, 24].map(dx => `<circle cx="${x + dx}" cy="${f - 4.5}" r="1.3" fill="${button}"/>`).join('') +
     `<ellipse cx="${x - 28}" cy="${f - 13}" rx="10" ry="5" fill="#F3EEE6" stroke="#DCD3C4"/></g></g>`
   )
 }
@@ -1185,13 +1237,24 @@ function mug(x: number) {
   )
 }
 
-function furniture(room: Room) {
-  return plant(room.plant) + bed(room.bed) + ball(room.ball) + desk(room.desk) + mug(room.mug)
+const BED = ['#6F8FD6', '#93ACE6', '#5A79C2'] as const
+
+// At a festival its centrepiece stands in for the plant, its small piece for
+// the mug: same places, same names, so the pet looks at them the same way.
+function furniture(room: Room, look?: Look) {
+  const corner = look
+    ? `<g class="plant" transform="translate(${room.plant + 4},${FLOOR})"><rect x="-26" y="-66" width="50" height="66" fill="transparent"/>${look.corner}</g>`
+    : plant(room.plant)
+  const side = look
+    ? `<g class="mug side" transform="translate(${room.mug + 2},${FLOOR})"><rect x="-16" y="-32" width="34" height="32" fill="transparent"/><g class="mugbody">${look.side}</g></g>`
+    : mug(room.mug)
+
+  return corner + bed(room.bed, look?.bed ?? BED) + ball(room.ball) + desk(room.desk) + side
 }
 
 // ---- the pet --------------------------------------------------------------
 
-function petMarkup(act: Act) {
+function petMarkup(act: Act, look?: Look) {
   const phases = act.intro ? [act.intro, act.main] : [act.main]
   const used = <T extends string>(read: (pose: Pose) => T, options: readonly T[]) =>
     options.filter(option =>
@@ -1209,7 +1272,7 @@ function petMarkup(act: Act) {
 
   const turn = poseTransform(act, 'rotate', pose => n(pose.rot ?? 0))
   const size = poseTransform(act, 'scale', pose => `${n(pose.sx ?? 1)},${n(pose.sy ?? 1)}`)
-  const look = poseTransform(act, 'translate', pose => `${n((pose.look ?? 0) * 1.5)},0`)
+  const glance = poseTransform(act, 'translate', pose => `${n((pose.look ?? 0) * 1.5)},0`)
   const arm = (pick: (a: Arms) => boolean, part: string) => layer(act, pose => pick(pose.arms ?? 'down'), part)
 
   const armsLeft = arm(a => a === 'down' || a === 'R', ARM_L(4)) + arm(a => a === 'up' || a === 'L', ARM_L(0))
@@ -1223,12 +1286,16 @@ function petMarkup(act: Act) {
   const smilMouth = used(pose => pose.mouth ?? 'w', ['w', 'grin', 'o', 'flat', 'none'] as const)
     .map(kind => layer(act, pose => (pose.mouth ?? 'w') === kind, MOUTH[kind]))
     .join('')
-  const hats = used(pose => pose.hat ?? 'none', ['nightcap', 'party', 'headphones', 'glasses'] as const)
-    .map(kind => layer(act, pose => (pose.hat ?? 'none') === kind, HATS[kind]))
-    .join('')
+  // The festival's hat stands in for the party hat, and gives way to the others.
+  const isBare = (hat: Hat = 'none') => hat === 'none' || hat === 'glasses' || hat === 'party'
+  const hats =
+    used(pose => pose.hat ?? 'none', ['nightcap', 'party', 'headphones', 'glasses'] as const)
+      .filter(kind => kind !== 'party' || !look?.hat)
+      .map(kind => layer(act, pose => (pose.hat ?? 'none') === kind, HATS[kind]))
+      .join('') + (look?.hat ? layer(act, pose => isBare(pose.hat), look.hat) : '')
 
   const face =
-    `<g ${look.attr}>${look.anim}<g class="gx"><g class="gy">` +
+    `<g ${glance.attr}>${glance.anim}<g class="gx"><g class="gy">` +
     `<g class="eo">${smilEyes}</g>` +
     (['happy', 'xx', 'wide'] as const).map(kind => `<g class="ex ex-${kind}">${eyes(kind)}</g>`).join('') +
     `<g class="co">${layer(act, pose => pose.cheeks === true, CHEEKS)}</g><g class="cx">${CHEEKS}</g>` +
@@ -1257,7 +1324,7 @@ function petMarkup(act: Act) {
   return (
     '<g class="pet">' +
     `<g class="hov"><g transform="translate(30,40)"><g ${turn.attr}>${turn.anim}<g ${size.attr}>${size.anim}` +
-    `<g transform="translate(-30,-40)"><g class="lean"><g class="sq">${body}${face}${hats}</g></g></g></g></g></g></g>` +
+    `<g transform="translate(-30,-40)"><g class="lean"><g class="sq">${body}${look?.paint ?? ''}${look?.neck ?? ''}${face}${hats}</g></g></g></g></g></g></g>` +
     `<g pointer-events="none"><g transform="translate(56,-6)"><g class="hh">${HEART}</g></g>` +
     `<g transform="translate(6,-10)"><g class="hh hh2">${HEART}</g></g>${burst}</g>` +
     cssBubbles +
@@ -1279,30 +1346,46 @@ export type StageInput = {
   width: number
   mood: Mood
   from: Place
+  look?: Look
 }
 
 export const STAGE_HEIGHT = HEIGHT
 
-export function stage({ kind, say, nonce, width, mood, from }: StageInput): string {
+/** How long a scene plays, its walk there included; a looping one has no end. */
+export function lengthOf({ kind, width, from }: Pick<StageInput, 'kind' | 'width' | 'from'>) {
   const room = roomFor(width)
-  const act = actFor(kind, room, placeX(room, from), mood)
+  const act = actFor(kind, room, placeX(room, from), 'fine')
+
+  return act.isLoop ? undefined : (act.intro?.dur ?? 0) + act.main.dur
+}
+
+export function stage({ kind, say, nonce, width, mood, from, look }: StageInput): string {
+  const room = roomFor(width)
+  const act = actFor(kind, room, placeX(room, from), mood, look)
   const move = poseTransform(act, 'translate', pose => `${n(pose.x)},${n(pose.y)}`)
   const shadowMove = poseTransform(act, 'translate', pose => `${n(30 + pose.x)},40.6`)
   const shadowSize = poseTransform(act, 'scale', pose => n(1 - Math.min(0.5, -Math.min(0, pose.y) / 44)))
+  const actor = `<g ${move.attr}>${move.anim}${petMarkup(act, look)}${sceneBubble(act, say)}</g>`
+  const props = `<g pointer-events="none">${(act.main.props ?? []).map(prop => propMarkup(act, prop)).join('')}</g>`
   const origin = `translate(${n(room.center - 30)},${FLOOR - 40})`
-  const classes = [kind === 'sleep' ? 'asleep' : 'awake', kind === 'work' ? 'working' : ''].join(' ').trim()
+  // Scenery the pointer passes through.
+  const scenery = (draw?: (width: number) => string) => (draw ? `<g pointer-events="none">${draw(width)}</g>` : '')
+  const classes = [kind === 'sleep' ? 'asleep' : 'awake', kind === 'work' ? 'working' : kind === 'celebrate' ? 'partying' : ''].join(' ').trim()
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(width)} ${HEIGHT}" width="${n(width)}" height="${HEIGHT}" ` +
     `class="${classes}" data-scene="${kind}-${nonce}" font-family="ui-rounded,'Segoe UI',system-ui,sans-serif">` +
-    `<style>${BASE_CSS}${interactionCss()}</style>` +
+    `<style>${BASE_CSS}${interactionCss()}${look ? FESTIVE_CSS : ''}</style>` +
     '<g class="room">' +
-    `<rect x="${n(room.center - 170)}" y="${FLOOR - 1}" width="340" height="3" rx="1.5" fill="#D87656" opacity=".16"/>` +
+    `<rect x="${n(room.center - 170)}" y="${FLOOR - 1}" width="340" height="3" rx="1.5" fill="${look?.rug ?? '#D87656'}" opacity="${look ? '.5' : '.16'}"/>` +
     `<g transform="${origin}"><g ${move.attr}>${move.anim}${zones()}</g>` +
     `<g ${shadowMove.attr}>${shadowMove.anim}<g ${shadowSize.attr}>${shadowSize.anim}<ellipse rx="22" ry="3" fill="#000" opacity=".16"/></g></g></g>` +
-    furniture(room) +
-    `<g transform="${origin}"><g ${move.attr}>${move.anim}${petMarkup(act)}${sceneBubble(act, say)}</g>` +
-    `<g pointer-events="none">${(act.main.props ?? []).map(prop => propMarkup(act, prop)).join('')}</g></g>` +
+    scenery(look?.sky) +
+    (look?.hang ? `<g class="hang">${look.hang(width)}</g>` : '') +
+    furniture(room, look) +
+    scenery(look?.floor) +
+    `<g transform="${origin}">${act.isPropsBehind ? props + actor : actor + props}</g>` +
+    scenery(look?.air) +
     '</g></svg>'
   )
 }
