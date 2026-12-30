@@ -51,10 +51,11 @@ test('energy is what is left of the context window, and runs down as it fills', 
   }
 
   await energy(95)
-  expect((await ui.find({ key: 'nap' }))?.props.label).toBe('Nap')
+  expect(await ui.find({ key: 'compact' })).toBeUndefined()
   await fill(80_000)
   await energy(50)
-  expect((await ui.find({ key: 'nap' }))?.props.label).toBe('Nap and compact')
+  expect((await ui.find({ key: 'nap' }))?.props.label).toBe('Nap')
+  expect((await ui.find({ key: 'compact' }))?.props.label).toBe('Nap and compact')
   await fill(150_000)
   await energy(6)
   await ui.press({ key: 'play' })
@@ -75,7 +76,7 @@ test('a nap compacts a full conversation, asleep until it is done, and refills e
   })
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const pressed = ui.press({ key: 'nap' })
+  const pressed = ui.press({ key: 'compact' })
   for (let i = 0; i < 50 && world.asked === 0; i += 1) {
     await clock.settle()
   }
@@ -92,12 +93,12 @@ test('a nap compacts a full conversation, asleep until it is done, and refills e
   expect(scenes((await ui.find({ type: 'Svg' }))?.props.source)).toBe('wake')
   expect((await ui.findAll({ type: 'Box' })).some(box => box.props.width === '90%')).toBe(true)
   expect((await ui.find({ key: 'nap' }))?.props.label).toBe('Nap')
+  expect(await ui.find({ key: 'compact' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('a nap with room to spare, or while Claude works, compacts nothing', async ($, on) => {
-  const { world } = beneath(on, 16_000)
-  on('session.measure', (_, e) => ({ changed: e.changed }))
+test('a plain nap never compacts, and a compacting one waits for Claude to finish', async ($, on) => {
+  const { world } = beneath(on, 144_000)
   on('session.compact', () => {
     world.asked += 1
 
@@ -107,13 +108,12 @@ test('a nap with room to spare, or while Claude works, compacts nothing', async 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'nap' })
   expect(scenes((await ui.find({ type: 'Svg' }))?.props.source)).toBe('sleep')
+  expect(await ui.find({ key: 'compact' })).toBeUndefined()
   await ui.press({ key: 'nap' })
   await ui.unmount()
 
-  world.tokens = 144_000
-  await $.session.measure({ context: { window: 200_000, tokens: 144_000 }, rateLimits: [], changed: ['context'] })
   const busy = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking: true }, surface: 'desktop' })
-  await busy.press({ key: 'nap' })
+  await busy.press({ key: 'compact' })
   expect(scenes((await busy.find({ type: 'Svg' }))?.props.source)).toBe('tired')
   expect(world.asked).toBe(0)
   await busy.unmount()
@@ -136,10 +136,10 @@ test('a compaction that does not happen says so, and the pet is up again', async
   })
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'nap' })
+  await ui.press({ key: 'compact' })
   expect(scenes((await ui.find({ type: 'Svg' }))?.props.source)).toBe('wake')
   expect(toasts.join()).toContain('on hold')
-  expect((await ui.find({ key: 'nap' }))?.props.label).toBe('Nap and compact')
+  expect(await ui.find({ key: 'compact' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -156,12 +156,34 @@ test('/compact and the engine\'s own compaction are naps too; one computed ahead
 
   await $.session.compact({ trigger: 'precompute', messages: TALK })
   expect(await scene()).toBe('cheer')
-  expect((await ui.find({ key: 'nap' }))?.props.label).toBe('Nap and compact')
+  expect(await ui.find({ key: 'compact' })).toBeDefined()
   await $.session.compact({ trigger: 'auto', messages: TALK, agentId: 'helper' })
   expect(await scene()).toBe('cheer')
   await $.session.compact({ trigger: 'manual', messages: TALK })
   expect(await scene()).toBe('wake')
   expect((await ui.findAll({ type: 'Box' })).some(box => box.props.width === '80%')).toBe(true)
   expect(world.asked).toBe(3)
+  await ui.unmount()
+})
+
+test('the pet asks for a nap as each quarter fills, once, and not on opening a full conversation', async ($, on) => {
+  const { world, clock } = beneath(on, 60_000)
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const after = async (tokens: number) => {
+    await clock.advance(5000)
+    world.tokens = tokens
+    await $.session.measure({ context: { window: 200_000, tokens }, rateLimits: [], changed: ['context'] })
+    const svg = await ui.find({ type: 'Svg' })
+
+    return [scenes(svg?.props.source), String(svg?.props.alt).match(/says "(.*)"/)?.[1]]
+  }
+
+  expect(scenes((await ui.find({ type: 'Svg' }))?.props.source)).toBe('cheer')
+  expect((await after(70_000))[0]).toBe('idle')
+  expect(await after(82_000)).toEqual(['tired', 'half full… nap?'])
+  expect((await after(90_000))[0]).toBe('idle')
+  expect(await after(124_000)).toEqual(['tired', 'three quarters full… nap?'])
   await ui.unmount()
 })

@@ -35,7 +35,7 @@ In the Claude desktop app, where `/plugin` does not run: click **+** next to the
 | Throw ball | A tennis ball bounces in and it head-butts it |
 | Dance | Headphones on, music notes, hopping side to side |
 | Nap / Wake up | It walks to its bed in a nightcap and sleeps; waking, it stretches and yawns |
-| Nap and compact | The same nap, and the conversation is compacted while it sleeps (see Energy) |
+| Nap and compact | From a quarter of the context window on: the same nap, and the conversation is compacted while it sleeps (see Energy) |
 
 **With the mouse (desktop app)**
 
@@ -52,7 +52,10 @@ In the Claude desktop app, where `/plugin` does not run: click **+** next to the
 
 The energy bar is the room left in the conversation's context window. A new conversation starts with plenty; as the window fills, the pet runs down, gets sleepy and in the end is too tired to play.
 
-Sleep brings it back. Once a quarter of the window is in use the button reads **Nap and compact**: the pet goes to bed while Claude Code compacts the conversation, just as `/compact` does, and wakes with the space that freed. Compacting replaces the earlier messages Claude works from with a summary, and uses some tokens. Before that point **Nap** is only a nap.
+As each quarter of the window fills, the pet yawns and asks for a nap. You then have two:
+
+- **Nap** is a short rest that cheers it up. Your conversation is left as it is, so its energy stays where it was.
+- **Nap and compact**, there once a quarter of the window is in use, brings its energy back: the pet goes to bed while Claude Code compacts the conversation, just as `/compact` does, and wakes with the space that freed. Compacting replaces the earlier messages Claude works from with a summary, and uses some tokens.
 
 It also sleeps whenever you run `/compact` or Claude Code compacts by itself.
 
@@ -104,6 +107,10 @@ In a terminal, the pet is drawn as text, with the same buttons and stats.
 ```bash
 claude plugin uninstall prompt-pet
 ```
+
+## License
+
+[MIT](LICENSE), for the code in this repository. Claude and its pet character belong to Anthropic, and the license does not cover them.
 
 ---
 

@@ -34,8 +34,10 @@ const FESTIVE_KEY = 'festive'
 const VIEW_KEY = 'view'
 const MINUTE = 60_000
 
-// From here on a nap is worth compacting the conversation for.
-const NAP_FROM = 25
+// From here on the pet also offers a nap that compacts the conversation.
+const COMPACT_FROM = 25
+// What it says as each further quarter of the window fills up.
+const QUARTER_SAY = ['', 'a quarter full… nap?', 'half full… nap?', 'three quarters full… nap?', '']
 
 const SIZES: Size[] = ['small', 'medium', 'large']
 const SCALE: Record<Size, number> = { small: 0.6, medium: 1, large: 1.5 }
@@ -143,9 +145,19 @@ async function measure($: Engine) {
   await fill($, now.tokens ?? now.breakdown?.totalTokens ?? 0)
 }
 
+// The quarters of the window in use when last measured; none before that, so
+// that a resumed conversation does not open with a yawn.
+let quarters: number | undefined
+
 async function fill($: Engine, tokens: number) {
   const used = limit.tokens > 0 ? clamp((tokens / limit.tokens) * 100) : 0
-  await update($, context, c => (c.used === used ? c : { ...c, used }))
+  const now = await update($, context, c => (c.used === used ? c : { ...c, used }))
+  const before = quarters
+  quarters = Math.floor(used / 25)
+  const say = QUARTER_SAY[quarters]
+  if (say && before !== undefined && quarters > before && !now.isCompacting && !(await read($, pet)).isAsleep) {
+    await show($, 'tired', say)
+  }
 }
 
 // The pet sleeps for as long as the conversation is being compacted, whoever asked for it.
@@ -175,19 +187,21 @@ async function sleepWhile($: Engine, compact: () => Promise<SessionCompactResult
   }
 }
 
-// A nap: a short rest, or once the window has filled up, a compaction.
-async function nap($: Engine, isWorking: boolean) {
+// A short rest, which leaves the conversation as it is.
+async function nap($: Engine) {
   const p = await read($, pet)
   if (p.isAsleep) {
     await change($, x => ({ ...x, isAsleep: false }))
 
     return show($, 'wake', 'good morning!')
   }
-  if ((await read($, context)).used < NAP_FROM) {
-    await change($, x => ({ ...x, isAsleep: true }))
+  await change($, x => ({ ...x, isAsleep: true }))
 
-    return show($, 'sleep', '')
-  }
+  return show($, 'sleep', '')
+}
+
+// A nap that compacts the conversation, which frees the window and refills its energy.
+async function compactingNap($: Engine, isWorking: boolean) {
   if (isWorking) {
     return show($, 'tired', 'after this one!')
   }
@@ -711,7 +725,8 @@ export const register: Register = on => {
               <Button key="feed" label="Feed" hotkey="f" onPress={() => void act($, 'feed')} />
               <Button key="play" label="Throw ball" hotkey="b" onPress={() => void act($, 'play')} />
               <Button key="dance" label="Dance" hotkey="d" onPress={() => void act($, 'dance')} />
-              <Button key="nap" label={p.isAsleep ? 'Wake up' : used < NAP_FROM ? 'Nap' : 'Nap and compact'} hotkey="n" onPress={() => void nap($, e.props.isWorking)} />
+              <Button key="nap" label={p.isAsleep ? 'Wake up' : 'Nap'} hotkey="n" onPress={() => void nap($)} />
+              {used >= COMPACT_FROM && !p.isAsleep && <Button key="compact" label="Nap and compact" hotkey="z" onPress={() => void compactingNap($, e.props.isWorking)} />}
             </Box>
           )}
           <Box flexDirection="row" columnGap={1} flexWrap="wrap">
