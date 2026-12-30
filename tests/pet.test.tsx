@@ -68,7 +68,7 @@ test('every button plays its scene, and a nap turns the button into Wake up', as
 
 test('it works along with Claude, and draws on the terminal too', async ($, on) => {
   const clock = mock.clock(on)
-  mock.store(on, { pet: { name: 'Pixel', happiness: 50, fullness: 50, energy: 50, xp: 85, isAsleep: false, lastSeen: 0 } })
+  mock.store(on, { pet: { name: 'Pixel', happiness: 50, fullness: 50, xp: 85, isAsleep: false, lastSeen: 0 } })
   on('command.register', () => ({ value: { command: 'pet' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

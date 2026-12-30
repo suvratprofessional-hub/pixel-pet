@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, SessionCompactResult } from 'claude-code'
 
-import type { Festive, Pet, Region, Scene, SceneKind, Size, View } from '../types'
+import type { Context, Festive, Pet, Region, Scene, SceneKind, Size, View } from '../types'
 import { REGIONS, dateText, festivalById, festivalFrom, festivalOn, nextOf, regionFrom, regionHere, today, upcoming } from './festivals'
 import type { Occasion } from './festivals'
 import { lookOf } from './festive'
@@ -9,13 +9,12 @@ import { STAGE_HEIGHT, lengthOf, stage } from './scene'
 import type { Mood, Place, Stage, StageInput } from './scene'
 
 type Engine = EngineInterface
-type Action = 'pet' | 'feed' | 'play' | 'dance' | 'nap' | 'celebrate'
+type Action = 'pet' | 'feed' | 'play' | 'dance' | 'celebrate'
 
 const START: Pet = {
   name: 'Clawd',
   happiness: 70,
   fullness: 70,
-  energy: 80,
   xp: 0,
   isAsleep: false,
   lastSeen: 0,
@@ -27,6 +26,7 @@ const tool = atom({ plugin: 'prompt-pet', key: 'tool' } as const, '')
 const view = atom({ plugin: 'prompt-pet', key: 'view' } as const, { size: 'medium', shown: 'room' } as View)
 const festive = atom({ plugin: 'prompt-pet', key: 'festive' } as const, { region: 'auto', isOn: true } as Festive)
 const preview = atom({ plugin: 'prompt-pet', key: 'preview' } as const, '')
+const context = atom({ plugin: 'prompt-pet', key: 'context' } as const, { used: 0, isCompacting: false } as Context)
 const isPicking = atom({ plugin: 'prompt-pet', key: 'isPicking' } as const, false)
 
 const STORE_KEY = 'pet'
@@ -34,11 +34,14 @@ const FESTIVE_KEY = 'festive'
 const VIEW_KEY = 'view'
 const MINUTE = 60_000
 
+// From here on a nap is worth compacting the conversation for.
+const NAP_FROM = 25
+
 const SIZES: Size[] = ['small', 'medium', 'large']
 const SCALE: Record<Size, number> = { small: 0.6, medium: 1, large: 1.5 }
 const SHOWN: View['shown'][] = ['room', 'button', 'nothing']
 
-const MOOD_SAY: Record<Mood, string> = { hungry: 'hungry…', sleepy: 'sleepy…', bored: 'play with me?', fine: '' }
+const MOOD_SAY: Record<Mood, string> = { hungry: 'hungry…', sleepy: 'sleepy… nap?', bored: 'play with me?', fine: '' }
 
 const ART = [' ▐▛███▜▌', '▝▜█████▛▘', '  ▘▘ ▝▝']
 
@@ -48,12 +51,15 @@ const level = (xp: number) => 1 + Math.floor(xp / 40)
 const bar = (v: number) => '▰'.repeat(Math.round(v / 20)) + '▱'.repeat(5 - Math.round(v / 20))
 const pick = (lines: string[]) => lines[Math.floor(Math.random() * lines.length)]!
 
-function moodOf(p: Pet): Mood {
+// Its energy is what is left of the conversation's context window.
+const energyOf = (c: Context) => clamp(100 - c.used)
+
+function moodOf(p: Pet, energy: number): Mood {
+  if (energy < 25) {
+    return 'sleepy'
+  }
   if (p.fullness < 25) {
     return 'hungry'
-  }
-  if (p.energy < 20) {
-    return 'sleepy'
   }
   if (p.happiness < 25) {
     return 'bored'
@@ -70,7 +76,6 @@ function restore(saved: unknown): Pet {
     name: typeof from.name === 'string' && from.name !== '' ? from.name : START.name,
     happiness: clamp(num('happiness', START.happiness)),
     fullness: clamp(num('fullness', START.fullness)),
-    energy: clamp(num('energy', START.energy)),
     xp: Math.max(0, Math.floor(num('xp', 0))),
     isAsleep: from.isAsleep === true,
     lastSeen: num('lastSeen', 0),
@@ -123,12 +128,84 @@ async function settle($: Engine, nonce: number) {
   await update($, scene, (s): Scene => (s.nonce === nonce ? { kind: p.isAsleep ? 'sleep' : 'idle', say: '', nonce: s.nonce + 1 } : s))
 }
 
+// ---- energy: the context window --------------------------------------------
+
+// The window the fill is measured against, as /context has it: the model's own,
+// or a smaller one that the conversation is compacted at.
+let limit = { window: 0, tokens: 0 }
+
+async function measure($: Engine) {
+  let now = (await $.session.usage()).context
+  if (now.tokens === undefined || now.window !== limit.window) {
+    now = (await $.session.usage({ breakdown: 'summary' })).context
+    limit = { window: now.window, tokens: now.breakdown?.rawMaxTokens || now.window }
+  }
+  await fill($, now.tokens ?? now.breakdown?.totalTokens ?? 0)
+}
+
+async function fill($: Engine, tokens: number) {
+  const used = limit.tokens > 0 ? clamp((tokens / limit.tokens) * 100) : 0
+  await update($, context, c => (c.used === used ? c : { ...c, used }))
+}
+
+// The pet sleeps for as long as the conversation is being compacted, whoever asked for it.
+async function sleepWhile($: Engine, compact: () => Promise<SessionCompactResult>) {
+  if ((await read($, context)).isCompacting) {
+    return compact()
+  }
+  await update($, context, c => ({ ...c, isCompacting: true }))
+  await change($, x => ({ ...x, isAsleep: true }))
+  await show($, 'sleep', '')
+  let isRested = false
+  try {
+    const result = await compact()
+    isRested = result.skip === undefined
+    if (result.skip === undefined && result.tokensAfter !== undefined) {
+      await fill($, result.tokensAfter)
+    } else {
+      // Not told the new size: read it once the summary has taken its place.
+      $.clock.after(1000, () => void measure($).catch(() => undefined))
+    }
+
+    return result
+  } finally {
+    await update($, context, c => ({ ...c, isCompacting: false }))
+    await change($, x => ({ ...x, isAsleep: false }))
+    await show($, 'wake', isRested ? 'good morning!' : "couldn't sleep…")
+  }
+}
+
+// A nap: a short rest, or once the window has filled up, a compaction.
+async function nap($: Engine, isWorking: boolean) {
+  const p = await read($, pet)
+  if (p.isAsleep) {
+    await change($, x => ({ ...x, isAsleep: false }))
+
+    return show($, 'wake', 'good morning!')
+  }
+  if ((await read($, context)).used < NAP_FROM) {
+    await change($, x => ({ ...x, isAsleep: true }))
+
+    return show($, 'sleep', '')
+  }
+  if (isWorking) {
+    return show($, 'tired', 'after this one!')
+  }
+  try {
+    const { skip } = await sleepWhile($, () => $.session.compact())
+    if (skip !== undefined) {
+      $.ui.toast(`The conversation was not compacted: ${skip}`)
+    }
+  } catch (error) {
+    $.ui.toast(`The conversation was not compacted: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 async function act($: Engine, what: Action) {
   const p = await read($, pet)
-  if (what === 'nap') {
-    await change($, x => ({ ...x, isAsleep: !x.isAsleep }))
-
-    return p.isAsleep ? show($, 'wake', 'good morning!') : show($, 'sleep', '')
+  const now = await read($, context)
+  if (now.isCompacting) {
+    return
   }
   if (p.isAsleep) {
     await change($, x => ({ ...x, isAsleep: false, happiness: clamp(x.happiness + (what === 'pet' ? 5 : 0)) }))
@@ -152,42 +229,40 @@ async function act($: Engine, what: Action) {
 
       return show($, 'feed', pick(['nom nom', 'yum!', 'crunchy!']))
     case 'play':
-      if (p.energy < 15) {
-        return show($, 'tired', 'too tired…')
+      if (energyOf(now) < 15) {
+        return show($, 'tired', 'too tired… nap?')
       }
       await change($, x => ({
         ...x,
         happiness: clamp(x.happiness + 15),
-        energy: clamp(x.energy - 12),
         fullness: clamp(x.fullness - 6),
         xp: x.xp + 5,
       }))
 
       return show($, 'play', pick(['again! again!', 'got it!', 'wheee!']))
     case 'dance':
-      if (p.energy < 10) {
-        return show($, 'tired', 'too tired…')
+      if (energyOf(now) < 10) {
+        return show($, 'tired', 'too tired… nap?')
       }
-      await change($, x => ({ ...x, happiness: clamp(x.happiness + 8), energy: clamp(x.energy - 6), xp: x.xp + 3 }))
+      await change($, x => ({ ...x, happiness: clamp(x.happiness + 8), xp: x.xp + 3 }))
 
       return show($, 'dance', pick(['♪ la la ♪', 'groovy!', 'watch this!']))
   }
 }
 
-// A minute of pet life: hunger creeps up, naps restore energy.
+// A minute of pet life: hunger creeps up, and a short nap cheers it up.
 async function tick($: Engine) {
   await change($, x =>
     x.isAsleep
-      ? { ...x, energy: clamp(x.energy + 8), fullness: clamp(x.fullness - 1) }
+      ? { ...x, happiness: clamp(x.happiness + 8), fullness: clamp(x.fullness - 1) }
       : {
           ...x,
-          energy: clamp(x.energy - 1),
           fullness: clamp(x.fullness - 2),
           happiness: clamp(x.happiness - (x.fullness < 25 ? 3 : 1)),
         },
   )
   const p = await read($, pet)
-  if (p.isAsleep && p.energy >= 100) {
+  if (p.isAsleep && p.happiness >= 100 && !(await read($, context)).isCompacting) {
     await change($, x => ({ ...x, isAsleep: false }))
     await show($, 'wake', 'good morning!')
   }
@@ -316,7 +391,7 @@ async function dressFor($: Engine, choice: string) {
 
 const placed = (region: Region) => (region === 'world' ? 'the whole world' : REGIONS[region])
 
-function stageFor(s: Scene, p: Pet, now: Celebrated | undefined, isWorking: boolean): { kind: Stage; say: string } {
+function stageFor(s: Scene, p: Pet, energy: number, now: Celebrated | undefined, isWorking: boolean): { kind: Stage; say: string } {
   if (s.kind !== 'idle') {
     return s
   }
@@ -326,7 +401,7 @@ function stageFor(s: Scene, p: Pet, now: Celebrated | undefined, isWorking: bool
 
   const wish = now && (now.phase === 'on' ? now.festival.hello : now.phase === 'before' ? `${inDaysText(now.inDays)}!` : '')
 
-  return { kind: 'idle', say: s.say || MOOD_SAY[moodOf(p)] || (wish ?? '') }
+  return { kind: 'idle', say: s.say || MOOD_SAY[moodOf(p, energy)] || (wish ?? '') }
 }
 
 async function festivalCommand($: Engine, words: string) {
@@ -418,18 +493,19 @@ export const register: Register = on => {
     const seen = restoreView(await $.store.get(VIEW_KEY))
     const away = base.lastSeen > 0 ? Math.min(600, Math.max(0, (now - base.lastSeen) / MINUTE)) : 0
     const loaded: Pet = base.isAsleep
-      ? { ...base, energy: clamp(base.energy + away * 2), fullness: drain(base.fullness, away * 0.3, 15), lastSeen: now }
+      ? { ...base, happiness: clamp(base.happiness + away * 2), fullness: drain(base.fullness, away * 0.3, 15), lastSeen: now }
       : {
           ...base,
           fullness: drain(base.fullness, away * 0.4, 15),
           happiness: drain(base.happiness, away * 0.25, 20),
-          energy: clamp(base.energy + away * 0.5),
           lastSeen: now,
         }
     await update($, pet, () => loaded)
     await $.store.set(STORE_KEY, loaded)
     await update($, festive, () => saved)
     await update($, view, () => seen)
+    await update($, context, c => ({ ...c, isCompacting: false }))
+    void measure($).catch(() => undefined)
     $.clock.every(MINUTE, () => void tick($))
 
     // A reload keeps the session's state: greet only on a fresh start.
@@ -470,12 +546,15 @@ export const register: Register = on => {
 
         return { text: `Your pet is now called ${name}.` }
       }
-      case 'stats':
+      case 'stats': {
+        const now = await read($, context)
+
         return {
           text:
             `${p.name}, level ${level(p.xp)} (${p.xp} xp)${p.isAsleep ? ', asleep' : ''}\n` +
-            `happiness ${p.happiness}/100 · fullness ${p.fullness}/100 · energy ${p.energy}/100`,
+            `happiness ${p.happiness}/100 · fullness ${p.fullness}/100 · energy ${energyOf(now)}/100 (${now.used}% of the context window is in use)`,
         }
+      }
       case 'celebrate':
       case 'party':
         await keepView($, { shown: 'room' })
@@ -497,10 +576,28 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const label = labelFor(String(e.tool))
       void update($, tool, t => (t === label ? t : label)).catch(() => undefined)
+      void measure($).catch(() => undefined)
     }
 
     return next(e)
   })
+
+  on('session.measure', async ($, e, next) => {
+    await measure($).catch(() => undefined)
+
+    return next(e)
+  })
+
+  // Another conversation in this one's place: cleared, resumed or rewound.
+  on('session.load', async ($, e, next) => {
+    const done = await next(e)
+    await measure($).catch(() => undefined)
+
+    return done
+  }).catch(($, e, next) => next(e))
+
+  // Whatever compacts the conversation, /compact and the engine itself included, is a nap.
+  on('session.compact', ($, e, next) => (e.agentId === undefined && e.trigger !== 'precompute' ? sleepWhile($, () => next(e)) : next(e))).catch(($, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
@@ -533,7 +630,9 @@ export const register: Register = on => {
     const s = await read($, scene)
     const label = await read($, tool)
     const occasion = await occasionNow($)
-    const shown = stageFor(s, p, occasion, e.props.isWorking)
+    const { used, isCompacting } = await read($, context)
+    const energy = energyOf({ used, isCompacting })
+    const shown = stageFor(s, p, energy, occasion, e.props.isWorking)
     const settings = await read($, festive)
     const picked = await read($, preview)
     const isOpen = await read($, isPicking)
@@ -557,7 +656,7 @@ export const register: Register = on => {
       const from = startFor(shown.kind, s.nonce, width)
       picture = (
         <Svg
-          source={paint({ kind: shown.kind, say: shown.say, nonce: s.nonce, width, mood: moodOf(p), from, scale }, occasion)}
+          source={paint({ kind: shown.kind, say: shown.say, nonce: s.nonce, width, mood: moodOf(p, energy), from, scale }, occasion)}
           alt={`${p.name}, your Claude pet, in its room${occasion ? ` dressed for ${occasion.festival.name}` : ''}${shown.say ? `, says "${shown.say}"` : ''}`}
           width={Math.round(width * scale)}
           height={Math.ceil(STAGE_HEIGHT * scale)}
@@ -572,7 +671,7 @@ export const register: Register = on => {
     const meters = [
       { name: 'Happy', value: p.happiness, color: '#D9555A' },
       { name: 'Full', value: p.fullness, color: '#C98B4E' },
-      { name: 'Energy', value: p.energy, color: '#4C93CC' },
+      { name: 'Energy', value: energy, color: '#4C93CC' },
     ]
 
     return (
@@ -603,14 +702,18 @@ export const register: Register = on => {
           )}
         </Box>
         <Box flexDirection="row" columnGap={1} flexWrap="wrap" justifyContent={isPlain ? 'flex-start' : 'space-between'}>
-          <Box flexDirection="row" columnGap={1} flexWrap="wrap">
-            {occasion && <Button key="celebrate" label="Celebrate" hotkey="c" variant="primary" onPress={() => void act($, 'celebrate')} />}
-            <Button key="pet" label="Pet" hotkey="p" onPress={() => void act($, 'pet')} />
-            <Button key="feed" label="Feed" hotkey="f" onPress={() => void act($, 'feed')} />
-            <Button key="play" label="Throw ball" hotkey="b" onPress={() => void act($, 'play')} />
-            <Button key="dance" label="Dance" hotkey="d" onPress={() => void act($, 'dance')} />
-            <Button key="nap" label={p.isAsleep ? 'Wake up' : 'Nap'} hotkey="n" onPress={() => void act($, 'nap')} />
-          </Box>
+          {isCompacting ? (
+            <Text dimColor>Napping while the conversation is compacted…</Text>
+          ) : (
+            <Box flexDirection="row" columnGap={1} flexWrap="wrap">
+              {occasion && <Button key="celebrate" label="Celebrate" hotkey="c" variant="primary" onPress={() => void act($, 'celebrate')} />}
+              <Button key="pet" label="Pet" hotkey="p" onPress={() => void act($, 'pet')} />
+              <Button key="feed" label="Feed" hotkey="f" onPress={() => void act($, 'feed')} />
+              <Button key="play" label="Throw ball" hotkey="b" onPress={() => void act($, 'play')} />
+              <Button key="dance" label="Dance" hotkey="d" onPress={() => void act($, 'dance')} />
+              <Button key="nap" label={p.isAsleep ? 'Wake up' : used < NAP_FROM ? 'Nap' : 'Nap and compact'} hotkey="n" onPress={() => void nap($, e.props.isWorking)} />
+            </Box>
+          )}
           <Box flexDirection="row" columnGap={1} flexWrap="wrap">
             {canPick && <Button key="festivals" label={isOpen ? 'Done' : 'Festivals'} hotkey="v" onPress={() => void update($, isPicking, x => !x)} />}
             {canSize && smaller && <Button key="smaller" label="Smaller" hotkey="-" onPress={() => void keepView($, { size: smaller })} />}

@@ -35,6 +35,7 @@ In the Claude desktop app, where `/plugin` does not run: click **+** next to the
 | Throw ball | A tennis ball bounces in and it head-butts it |
 | Dance | Headphones on, music notes, hopping side to side |
 | Nap / Wake up | It walks to its bed in a nightcap and sleeps; waking, it stretches and yawns |
+| Nap and compact | The same nap, and the conversation is compacted while it sleeps (see Energy) |
 
 **With the mouse (desktop app)**
 
@@ -45,7 +46,15 @@ In the Claude desktop app, where `/plugin` does not run: click **+** next to the
 
 **While Claude works**, the pet puts on glasses, walks to the laptop and types, and the line under the room says what Claude is doing. When Claude finishes a reply, it cheers.
 
-**Stats**: happiness, fullness and energy bars and a level. Hunger slowly grows and naps restore energy. The pet remembers its stats between sessions.
+**Stats**: happiness, fullness and energy bars and a level. Hunger slowly grows, and a short nap cheers it up. The pet remembers its happiness, fullness and level between sessions.
+
+## Energy is your context window
+
+The energy bar is the room left in the conversation's context window. A new conversation starts with plenty; as the window fills, the pet runs down, gets sleepy and in the end is too tired to play.
+
+Sleep brings it back. Once a quarter of the window is in use the button reads **Nap and compact**: the pet goes to bed while Claude Code compacts the conversation, just as `/compact` does, and wakes with the space that freed. Compacting replaces the earlier messages Claude works from with a summary, and uses some tokens. Before that point **Nap** is only a nap.
+
+It also sleeps whenever you run `/compact` or Claude Code compacts by itself.
 
 ## Make it bigger, smaller or hide it
 

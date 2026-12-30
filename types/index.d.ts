@@ -2,7 +2,6 @@ export type Pet = {
   name: string
   happiness: number
   fullness: number
-  energy: number
   xp: number
   isAsleep: boolean
   lastSeen: number
@@ -45,6 +44,9 @@ export type Festive = { region: Region | 'auto'; isOn: boolean }
 export type Size = 'small' | 'medium' | 'large'
 export type View = { size: Size; shown: 'room' | 'button' | 'nothing' }
 
+/** The conversation's context window: the share of it in use, 0 to 100, and whether it is being compacted now. */
+export type Context = { used: number; isCompacting: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
     'prompt-pet': {
@@ -52,6 +54,7 @@ declare module 'claude-code' {
       scene: Scene
       tool: string
       view: View
+      context: Context
       festive: Festive
       /** A festival picked by hand for this session, or '' to follow the calendar. */
       preview: string
